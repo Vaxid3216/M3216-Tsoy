@@ -8,7 +8,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from aiogram.utils.token import TokenValidationError, validate_token
 from dotenv import dotenv_values
 
 
@@ -89,6 +88,9 @@ class Settings:
                         "при необходимости добавьте user:password@."
                     ) from None
             return result
+
+        # aiogram тяжёлый для импорта; MCP-серверу он не нужен, поэтому импорт здесь.
+        from aiogram.utils.token import TokenValidationError, validate_token
 
         token = value("BOT_TOKEN")
         try:
