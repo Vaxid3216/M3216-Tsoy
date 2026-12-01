@@ -20,7 +20,7 @@ from app.mcp_server import owner
 logger = logging.getLogger("app.mcp_client")
 
 CALL_TIMEOUT_SECONDS = 40
-START_TIMEOUT_SECONDS = 20
+START_TIMEOUT_SECONDS = 60
 # Дочерний процесс получает только нужные ему переменные, без токена бота и ключа LLM.
 SERVER_ENV_KEYS = (
     "POSTGRES_HOST",
