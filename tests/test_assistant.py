@@ -414,3 +414,15 @@ async def test_handler_hides_unexpected_errors():
     sent = await feed(make_update("вопрос"), assistant)
     # Assert
     assert sent == [GENERIC_ERROR]
+
+
+async def test_start_lists_every_bot_command():
+    # Arrange
+    assistant, store, llm = make_assistant()
+    # Act
+    text = await assistant.start_text(1)
+    # Assert: все команды лабы 1 и лабы 2 названы в приветствии
+    for command in ("/study", "/translate", "/joke", "/settings", "/reset"):
+        assert command in text
+    for command in ("/tools", "/timezone", "/why"):
+        assert command in text
