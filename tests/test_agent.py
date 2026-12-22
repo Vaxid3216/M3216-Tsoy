@@ -220,7 +220,8 @@ async def test_weather_request_calls_tool_and_uses_result_in_answer():
     tool_message = llm.calls[1]["messages"][-1]
     assert tool_message["role"] == "tool" and tool_message["tool_call_id"] == "call_1"
     assert "untrusted_data" in tool_message["content"] and "Казань" in tool_message["content"]
-    assert [a["check_status"] for a in store.audit] == ["passed", "not_applicable"]
+    # итоговый ответ после инструмента не затирает запись о вызове (важно для /why)
+    assert [(a["action"], a["exec_status"]) for a in store.audit] == [("call_tool", "success")]
     assert store.audit[0]["args_summary"] == "город: Казань"
 
 
@@ -505,10 +506,17 @@ async def test_why_shows_last_decision_and_handles_empty_state():
     agent, store, *_ = make_agent(tool_call("get_weather", {"city": "Казань"}), text("ok"))
     assert await agent.why_text(1) == "Запросов к агенту пока не было."
     await agent.handle(1, 1, "погода")
-    store.audit.pop()  # оставить решение о вызове инструмента последним
     why = await agent.why_text(1)
     assert "вызов инструмента get_weather" in why and "город: Казань" in why
     assert "Проверка: пройдена" in why and "Выполнение: успешно" in why
+
+
+async def test_why_after_tool_call_does_not_say_answer_without_tool():
+    agent, *_ = make_agent(tool_call("get_weather", {"city": "Москва"}), text("0 градусов"))
+    await agent.handle(1, 1, "Какая погода в Москве?")
+    why = await agent.why_text(1)
+    assert "вызов инструмента get_weather" in why
+    assert "ответ без инструмента" not in why
 
 
 async def test_why_for_plain_answer():

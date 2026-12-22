@@ -179,11 +179,15 @@ class Agent:
                 decision.kind,
                 decision.tool or "-",
             )
+            # Если инструмент уже вызывался, итоговый ответ не затирает запись о нём:
+            # /why должен показывать главное действие запроса (вызов инструмента).
             if decision.kind == "respond":
-                await self._audit(user_id, "respond", "not_applicable", "not_executed")
+                if calls == 0:
+                    await self._audit(user_id, "respond", "not_applicable", "not_executed")
                 return AgentReply(split_message(decision.text))
             if decision.kind == "clarify":
-                await self._audit(user_id, "clarify", "not_applicable", "not_executed")
+                if calls == 0:
+                    await self._audit(user_id, "clarify", "not_applicable", "not_executed")
                 return AgentReply(split_message(decision.text))
 
             summary = summarize_args(decision.tool, decision.arguments)
