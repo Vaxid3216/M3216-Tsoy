@@ -188,6 +188,17 @@ async def test_pending_actions_confirmation_is_atomic_isolated_and_idempotent(da
         assert (last["tool"], last["args_summary"]) == ("get_weather", "Казань")
         assert await storage.last_audit(pool, 2) is None
 
+        # Источник ответа хранится вместе с сообщением.
+        from app.assistant import PgStorage
+
+        store = PgStorage(pool)
+        await store.add_message(2, "user", "погода?")
+        await store.add_message(2, "assistant", "7 °C", ("get_weather",))
+        assert await store.history(2, 10) == [
+            {"role": "user", "content": "погода?"},
+            {"role": "assistant", "content": "7 °C", "sources": ("get_weather",)},
+        ]
+
         # Часовой пояс сохраняется, ограничения БД не пускают неверный статус.
         await storage.set_timezone(pool, 1, "Europe/Moscow")
         assert await storage.get_timezone(pool, 1) == "Europe/Moscow"

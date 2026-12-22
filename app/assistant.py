@@ -7,7 +7,7 @@ import asyncpg
 from app import storage, storage_notifications, storage_traces
 from app.config import Settings
 from app.llm import LLMClient, LLMError
-from app.prompts import MODE_DESCRIPTIONS, PROMPTS
+from app.prompts import MODE_DESCRIPTIONS, PROMPTS, history_note
 
 TELEGRAM_LIMIT = 4096
 TEMPERATURES = (0.0, 0.3, 0.7, 1.0)
@@ -39,10 +39,19 @@ class PgStorage:
 
     async def history(self, user_id: int, limit: int) -> list[dict]:
         rows = await storage.get_history(self._pool, user_id, limit)
-        return [{"role": row["role"], "content": row["content"]} for row in rows]
+        return [
+            {
+                "role": row["role"],
+                "content": row["content"],
+                **({"sources": tuple(row["sources"])} if row["sources"] else {}),
+            }
+            for row in rows
+        ]
 
-    async def add_message(self, user_id: int, role: str, content: str) -> None:
-        await storage.add_message(self._pool, user_id, role, content)
+    async def add_message(
+        self, user_id: int, role: str, content: str, sources: tuple[str, ...] = ()
+    ) -> None:
+        await storage.add_message(self._pool, user_id, role, content, sources)
 
     async def reset_history(self, user_id: int) -> None:
         await storage.reset_history(self._pool, user_id)
@@ -95,6 +104,11 @@ class PgStorage:
 
     async def get_trace(self, user_id: int, trace_id=None):
         return await storage_traces.get_trace(self._pool, user_id, trace_id)
+
+
+def plain_history(history: list[dict]) -> list[dict]:
+    """Реплики в формате LLM API: служебные поля истории модели не отправляются."""
+    return [{"role": item["role"], "content": item["content"]} for item in history]
 
 
 def trim_history(
@@ -209,8 +223,8 @@ class Assistant:
         )
         prompt = PROMPTS.get(user["mode"], PROMPTS["study"])
         messages = [
-            {"role": "system", "content": prompt},
-            *history,
+            {"role": "system", "content": prompt + history_note(history)},
+            *plain_history(history),
             {"role": "user", "content": text},
         ]
         # Вопрос сохраняется до вызова модели: при сбое он останется в контексте,

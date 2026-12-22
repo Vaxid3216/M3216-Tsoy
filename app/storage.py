@@ -80,6 +80,9 @@ ALTER TABLE reminders ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'sch
     CHECK (status IN ('scheduled', 'queued', 'sent', 'missed', 'failed'));
 CREATE INDEX IF NOT EXISTS reminders_due_idx ON reminders (remind_at) WHERE status = 'scheduled';
 
+-- Чем подтверждён ответ ассистента (инструменты и ресурсы MCP). NULL: сведений нет.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS sources TEXT[];
+
 CREATE TABLE IF NOT EXISTS notifications (
     id              UUID PRIMARY KEY,
     event_key       TEXT NOT NULL UNIQUE,
@@ -166,18 +169,21 @@ async def set_mode(db: asyncpg.Pool, user_id: int, mode: str) -> None:
     await db.execute("DELETE FROM messages WHERE user_id = $1", user_id)
 
 
-async def add_message(db: asyncpg.Pool, user_id: int, role: str, content: str) -> None:
+async def add_message(
+    db: asyncpg.Pool, user_id: int, role: str, content: str, sources: tuple[str, ...] = ()
+) -> None:
     await db.execute(
-        "INSERT INTO messages (user_id, role, content) VALUES ($1, $2, $3)",
+        "INSERT INTO messages (user_id, role, content, sources) VALUES ($1, $2, $3, $4)",
         user_id,
         role,
         content,
+        list(sources) or None,
     )
 
 
 async def get_history(db: asyncpg.Pool, user_id: int, limit: int) -> list[asyncpg.Record]:
     rows = await db.fetch(
-        "SELECT role, content, created_at FROM messages "
+        "SELECT role, content, sources, created_at FROM messages "
         "WHERE user_id = $1 ORDER BY id DESC LIMIT $2",
         user_id,
         limit,

@@ -112,7 +112,7 @@ class Supervisor:
             reply = AgentReply([CLARIFY], status="needs_clarification")
         else:
             reply = await self._delegate(specialist, user_id, update_id, user, text, history)
-        await self._store.add_message(user_id, "assistant", "\n".join(reply.parts))
+        await self._store.add_message(user_id, "assistant", "\n".join(reply.parts), reply.sources)
         return reply
 
     async def _delegate(
@@ -140,6 +140,7 @@ class Supervisor:
             reply.error_code,
             reply.used_tools,
             reply.results,
+            reply.sources,
         )
 
     def build_request(

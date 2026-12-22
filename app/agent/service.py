@@ -21,12 +21,12 @@ from app.agent.decision import (
 )
 from app.agent.policy import PolicyDenied, safe_tool_name
 from app.agent.prompts import build_system_prompt
-from app.assistant import split_message, trim_history
+from app.assistant import plain_history, split_message, trim_history
 from app.config import Settings
 from app.llm import LLMError
 from app.mcp_client import McpUnavailable, ToolInfo, ToolResult
 from app.mcp_server.reminders import ReminderError, resolve_remind_at
-from app.prompts import PROMPTS
+from app.prompts import PROMPTS, history_note
 from app.tracing import span
 
 logger = logging.getLogger("app.agent")
@@ -58,6 +58,8 @@ class AgentReply:
     error_code: str | None = None
     used_tools: tuple[str, ...] = ()
     results: tuple[dict[str, Any], ...] = ()
+    # Чем подтверждён текст ответа: сохраняется в истории для следующих исполнителей.
+    sources: tuple[str, ...] = ()
 
 
 @dataclass
@@ -69,6 +71,7 @@ class _Run:
     results: list[dict[str, Any]] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
     grounded: bool = False  # данные уже есть в контексте, инструмент не обязателен
+    sources: list[str] = field(default_factory=list)  # только успешно полученные данные
 
     def reply(
         self,
@@ -84,6 +87,8 @@ class _Run:
             error_code,
             tuple(self.used_tools),
             tuple(self.results),
+            # Сбой и вопрос о подтверждении пишет приложение, данных инструментов в них нет.
+            () if status == "failed" or confirmation else tuple(dict.fromkeys(self.sources)),
         )
 
 
@@ -145,7 +150,11 @@ class Agent:
         system = build_system_prompt(
             PROMPTS.get(mode, PROMPTS["study"]), now, zone, timezone is not None, tools_available
         )
-        return [{"role": "system", "content": system}, *history, {"role": "user", "content": text}]
+        return [
+            {"role": "system", "content": system + history_note(history)},
+            *plain_history(history),
+            {"role": "user", "content": text},
+        ]
 
     async def plan(
         self,
@@ -183,7 +192,7 @@ class Agent:
         )
         await self._store.add_message(user_id, "user", text)
         reply = await self._loop(request_id, user_id, update_id, user, messages, tools, _Run(text))
-        await self._store.add_message(user_id, "assistant", "\n".join(reply.parts))
+        await self._store.add_message(user_id, "assistant", "\n".join(reply.parts), reply.sources)
         return reply
 
     async def _loop(
@@ -317,6 +326,7 @@ class Agent:
             run.used_tools.append(tool.name)
             if not result.is_error:
                 run.results.append(result.structured or {})
+                run.sources.append(tool.name)
             early = self._after_result(run, result)
             if early is not None:
                 return early
