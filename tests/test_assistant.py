@@ -42,8 +42,11 @@ class FakeStorage:
     async def history(self, user_id, limit):
         return list(self.messages.get(user_id, []))[-limit:]
 
-    async def add_message(self, user_id, role, content):
-        self.messages.setdefault(user_id, []).append({"role": role, "content": content})
+    async def add_message(self, user_id, role, content, sources=()):
+        item = {"role": role, "content": content}
+        if sources:
+            item["sources"] = tuple(sources)
+        self.messages.setdefault(user_id, []).append(item)
 
     async def reset_history(self, user_id):
         self.messages[user_id] = []
