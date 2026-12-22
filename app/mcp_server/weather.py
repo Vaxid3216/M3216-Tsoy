@@ -1,6 +1,7 @@
 """Погода через Open-Meteo: геокодирование и текущие условия."""
 
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -91,9 +92,17 @@ def make_fetch_json(proxy_url: str = "") -> FetchJson:
     return fetch
 
 
-def _split_city(city: str) -> tuple[str, str]:
-    name, _, country = city.partition(",")
-    return name.strip(), country.strip()
+def normalize_name(name: str) -> str:
+    """Модель иногда ставит неразрывные дефисы и пробелы; приводим их к обычным."""
+    return re.sub(r"\s+", " ", re.sub("[\u2010-\u2015\u2212]", "-", name)).strip()
+
+
+def _split_city(city: str) -> tuple[str, str, str]:
+    """«Город», «Город, Страна» или «Город, Область, Страна»."""
+    parts = [part.strip() for part in normalize_name(city).split(",")]
+    if len(parts) == 1:
+        return parts[0], "", ""
+    return parts[0], ", ".join(parts[1:-1]), parts[-1]
 
 
 def _matches_country(place: dict[str, Any], hint: str) -> bool:
@@ -120,39 +129,25 @@ def _distinct(places: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return result
 
 
-async def get_weather(city: str, fetch: FetchJson) -> dict[str, Any]:
-    """Возвращает результат со `status`: ok, ambiguous, not_found или error."""
-    name, country_hint = _split_city(city)
+async def find_places(city: str, fetch: FetchJson) -> list[dict[str, Any]]:
+    """Различимые места с таким названием; пустой список, если ничего не найдено."""
+    name, region, country = _split_city(city)
     if not name:
-        return {"status": "not_found"}
+        return []
+    found = await fetch(
+        GEOCODING_URL, {"name": name, "count": 10, "language": "ru", "format": "json"}
+    )
+    places = [p for p in found.get("results") or [] if isinstance(p, dict)]
+    if country:
+        places = [p for p in places if _matches_country(p, country)]
+    if region:
+        places = [p for p in places if str(p.get("admin1", "")).casefold() == region.casefold()]
+    return _distinct(places)
+
+
+async def forecast_at(place: dict[str, Any], fetch: FetchJson) -> dict[str, Any]:
+    """Погода по координатам уже выбранного места: `ok` или `error`."""
     try:
-        found = await fetch(
-            GEOCODING_URL, {"name": name, "count": 10, "language": "ru", "format": "json"}
-        )
-        places = [p for p in found.get("results") or [] if isinstance(p, dict)]
-        if country_hint:
-            places = [p for p in places if _matches_country(p, country_hint)]
-        places = _distinct(places)
-        if not places:
-            return {"status": "not_found"}
-        if len(places) > 1:
-            first, second = places[0], places[1]
-            dominant = _population(first) >= MIN_DOMINANT_POPULATION and _population(
-                first
-            ) >= DOMINANCE_RATIO * _population(second)
-            if not dominant:
-                return {
-                    "status": "ambiguous",
-                    "candidates": [
-                        {
-                            "name": str(p.get("name", "")),
-                            "country": str(p.get("country", "")),
-                            "admin1": str(p.get("admin1", "")),
-                        }
-                        for p in places[:5]
-                    ],
-                }
-        place = places[0]
         forecast = await fetch(
             FORECAST_URL,
             {
@@ -168,6 +163,34 @@ async def get_weather(city: str, fetch: FetchJson) -> dict[str, Any]:
         return {"status": "error", "reason": exc.reason}
     except (KeyError, TypeError, ValueError):
         return {"status": "error", "reason": "bad_response"}
+
+
+async def get_weather(city: str, fetch: FetchJson) -> dict[str, Any]:
+    """Возвращает результат со `status`: ok, ambiguous, not_found или error."""
+    try:
+        places = await find_places(city, fetch)
+    except WeatherUnavailable as exc:
+        return {"status": "error", "reason": exc.reason}
+    if not places:
+        return {"status": "not_found"}
+    if len(places) > 1:
+        first, second = places[0], places[1]
+        dominant = _population(first) >= MIN_DOMINANT_POPULATION and _population(
+            first
+        ) >= DOMINANCE_RATIO * _population(second)
+        if not dominant:
+            return {
+                "status": "ambiguous",
+                "candidates": [
+                    {
+                        "name": str(p.get("name", "")),
+                        "country": str(p.get("country", "")),
+                        "admin1": str(p.get("admin1", "")),
+                    }
+                    for p in places[:5]
+                ],
+            }
+    return await forecast_at(places[0], fetch)
 
 
 def _format_offset(seconds: int) -> str:

@@ -1,8 +1,10 @@
 """Логика ассистента без привязки к Telegram: режимы, настройки, история, вызов модели."""
 
+import json
+
 import asyncpg
 
-from app import storage
+from app import storage, storage_notifications, storage_traces
 from app.config import Settings
 from app.llm import LLMClient, LLMError
 from app.prompts import MODE_DESCRIPTIONS, PROMPTS
@@ -25,6 +27,8 @@ class PgStorage:
             "mode": row["mode"],
             "temperature": float(row["temperature"]),
             "timezone": row["timezone"],
+            "city": json.loads(row["city"]) if row["city"] else None,
+            "briefing_enabled": row["briefing_enabled"],
         }
 
     async def set_mode(self, user_id: int, mode: str) -> None:
@@ -74,6 +78,23 @@ class PgStorage:
 
     async def last_audit(self, user_id):
         return await storage.last_audit(self._pool, user_id)
+
+    # ---- лаба 3: настройки уведомлений и трассы ----
+
+    async def save_chat(self, user_id: int, chat_id: int) -> None:
+        await storage_notifications.save_chat(self._pool, user_id, chat_id)
+
+    async def set_city(self, user_id: int, city: dict) -> None:
+        await storage_notifications.set_city(self._pool, user_id, city)
+
+    async def set_briefing(self, user_id: int, enabled: bool) -> None:
+        await storage_notifications.set_briefing(self._pool, user_id, enabled)
+
+    async def save_trace(self, trace) -> None:
+        await storage_traces.save_trace(self._pool, trace)
+
+    async def get_trace(self, user_id: int, trace_id=None):
+        return await storage_traces.get_trace(self._pool, user_id, trace_id)
 
 
 def trim_history(
@@ -129,9 +150,16 @@ class Assistant:
             "Инструменты (погода, расписание, напоминания):\n"
             "/tools — какие инструменты доступны\n"
             "/timezone — задать часовой пояс, например /timezone Europe/Moscow\n"
-            "/why — почему агент принял последнее решение\n\n"
+            "/why — почему агент принял последнее решение\n"
+            "/trace last — этапы обработки последнего запроса\n\n"
+            "Уведомления:\n"
+            "/city — город для утренней сводки, например /city Казань, Россия\n"
+            "/briefing_on — включить ежедневную сводку в 08:00\n"
+            "/briefing_off — отключить сводку\n"
+            "/notifications — текущие настройки уведомлений\n\n"
             "Можно писать обычным языком: «Какая погода в Казани?», "
-            "«Напомни завтра в 18:30 отправить отчёт».\n\n"
+            "«Напомни завтра в 18:30 отправить отчёт», "
+            "«Объясни по материалам, что такое MCP».\n\n"
             f"Сейчас включён режим: {user['mode']}."
         )
 

@@ -275,6 +275,9 @@ def test_deploy_archive_never_contains_env_or_keys(tmp_path):
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
     (tmp_path / "app" / ".env").write_text("SECRET=yes", encoding="utf-8")
+    (tmp_path / "data" / "materials").mkdir(parents=True)
+    for name in ("schedule.json", "materials/mcp.md", "materials/private.txt"):
+        (tmp_path / "data" / name).write_text("x", encoding="utf-8")
     (tmp_path / ".env.cloud").write_text("SECRET=yes", encoding="utf-8")
     (tmp_path / ".deploy").mkdir()
     (tmp_path / ".deploy" / "id_ed25519").write_text("PRIVATE", encoding="utf-8")
@@ -284,6 +287,8 @@ def test_deploy_archive_never_contains_env_or_keys(tmp_path):
         names = archive.getnames()
     # Assert
     assert "app/__init__.py" in names
+    assert {"data/schedule.json", "data/materials/mcp.md"} <= set(names)
+    assert "data/materials/private.txt" not in names
     assert all(".env" not in n and "id_ed25519" not in n for n in names)
 
 

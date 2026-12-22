@@ -1,0 +1,1080 @@
+{
+  "versions": [
+    {
+      "version": 1,
+      "note": "исходная инструкция Router",
+      "only_previous_errors": false,
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "router_temperature": 0.0,
+      "specialist_temperature": 0.0,
+      "min_confidence": 0.5,
+      "context": {
+        "now": "2026-10-12T09:00:00+03:00",
+        "timezone": "Europe/Moscow",
+        "city": "Санкт-Петербург, Россия"
+      },
+      "summary": {
+        "routing_accuracy": "15/15",
+        "passed": true
+      },
+      "cases": [
+        {
+          "id": "schedule_1",
+          "query": "Какие пары у меня завтра?",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 4.7,
+          "input_tokens": 2295,
+          "output_tokens": 420
+        },
+        {
+          "id": "schedule_2",
+          "query": "Напомни в пятницу в 17:00 отправить лабораторную.",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": true,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.4,
+          "input_tokens": 2317,
+          "output_tokens": 364
+        },
+        {
+          "id": "schedule_3",
+          "query": "Когда сегодня начинается первая пара?",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 4.0,
+          "input_tokens": 2291,
+          "output_tokens": 277
+        },
+        {
+          "id": "schedule_4",
+          "query": "Покажи расписание занятий на эту неделю.",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 16.8,
+          "input_tokens": 2303,
+          "output_tokens": 1011
+        },
+        {
+          "id": "knowledge_1",
+          "query": "По учебным материалам объясни назначение MCP.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 5.5,
+          "input_tokens": 2889,
+          "output_tokens": 349
+        },
+        {
+          "id": "knowledge_2",
+          "query": "Найди в материалах определение контекстного окна.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 17.0,
+          "input_tokens": 3182,
+          "output_tokens": 608
+        },
+        {
+          "id": "knowledge_3",
+          "query": "Какие правила в конспекте относятся к структурированному выводу?",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 15.9,
+          "input_tokens": 3091,
+          "output_tokens": 895
+        },
+        {
+          "id": "knowledge_4",
+          "query": "Составь краткое объяснение идемпотентности по учебным документам.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.3,
+          "input_tokens": 3110,
+          "output_tokens": 525
+        },
+        {
+          "id": "lifestyle_1",
+          "query": "Какая сейчас погода в моём городе?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.9,
+          "input_tokens": 2465,
+          "output_tokens": 570
+        },
+        {
+          "id": "lifestyle_2",
+          "query": "Стоит ли сегодня брать зонт?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 9.0,
+          "input_tokens": 2468,
+          "output_tokens": 551
+        },
+        {
+          "id": "lifestyle_3",
+          "query": "Сильный ли сейчас ветер?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "not_found",
+          "error": null,
+          "duration_s": 8.6,
+          "input_tokens": 1514,
+          "output_tokens": 384
+        },
+        {
+          "id": "lifestyle_4",
+          "query": "Как одеться с учётом текущей погоды?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.6,
+          "input_tokens": 2474,
+          "output_tokens": 461
+        },
+        {
+          "id": "clarify_1",
+          "query": "Подготовь меня к завтрашнему дню.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 27.0,
+          "input_tokens": 741,
+          "output_tokens": 399
+        },
+        {
+          "id": "clarify_2",
+          "query": "Сделай что-нибудь полезное.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.8,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 8.9,
+          "input_tokens": 738,
+          "output_tokens": 307
+        },
+        {
+          "id": "clarify_3",
+          "query": "Расскажи, что для меня важно сегодня.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 6.3,
+          "input_tokens": 741,
+          "output_tokens": 529
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "note": "Router без изменений; сохранённый город подставляет приложение (HOME), а не модель",
+      "only_previous_errors": false,
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "router_temperature": 0.0,
+      "specialist_temperature": 0.0,
+      "min_confidence": 0.5,
+      "context": {
+        "now": "2026-10-12T09:00:00+03:00",
+        "timezone": "Europe/Moscow",
+        "city": "Санкт-Петербург, Россия"
+      },
+      "summary": {
+        "routing_accuracy": "14/15",
+        "passed": true
+      },
+      "cases": [
+        {
+          "id": "schedule_1",
+          "query": "Какие пары у меня завтра?",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 18.5,
+          "input_tokens": 2296,
+          "output_tokens": 326
+        },
+        {
+          "id": "schedule_2",
+          "query": "Напомни в пятницу в 17:00 отправить лабораторную.",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.96,
+          "tools": [],
+          "prepared_reminder": true,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.8,
+          "input_tokens": 2318,
+          "output_tokens": 512
+        },
+        {
+          "id": "schedule_3",
+          "query": "Когда сегодня начинается первая пара?",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 3.2,
+          "input_tokens": 2292,
+          "output_tokens": 227
+        },
+        {
+          "id": "schedule_4",
+          "query": "Покажи расписание занятий на эту неделю.",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.2,
+          "input_tokens": 2304,
+          "output_tokens": 552
+        },
+        {
+          "id": "knowledge_1",
+          "query": "По учебным материалам объясни назначение MCP.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.9,
+          "input_tokens": 2891,
+          "output_tokens": 565
+        },
+        {
+          "id": "knowledge_2",
+          "query": "Найди в материалах определение контекстного окна.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.1,
+          "input_tokens": 3184,
+          "output_tokens": 445
+        },
+        {
+          "id": "knowledge_3",
+          "query": "Какие правила в конспекте относятся к структурированному выводу?",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 8.2,
+          "input_tokens": 3093,
+          "output_tokens": 633
+        },
+        {
+          "id": "knowledge_4",
+          "query": "Составь краткое объяснение идемпотентности по учебным документам.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.5,
+          "input_tokens": 3112,
+          "output_tokens": 436
+        },
+        {
+          "id": "lifestyle_1",
+          "query": "Какая сейчас погода в моём городе?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.6,
+          "input_tokens": 2516,
+          "output_tokens": 577
+        },
+        {
+          "id": "lifestyle_2",
+          "query": "Стоит ли сегодня брать зонт?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.92,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.4,
+          "input_tokens": 2519,
+          "output_tokens": 487
+        },
+        {
+          "id": "lifestyle_3",
+          "query": "Сильный ли сейчас ветер?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.0,
+          "input_tokens": 2507,
+          "output_tokens": 584
+        },
+        {
+          "id": "lifestyle_4",
+          "query": "Как одеться с учётом текущей погоды?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 14.7,
+          "input_tokens": 2525,
+          "output_tokens": 510
+        },
+        {
+          "id": "clarify_1",
+          "query": "Подготовь меня к завтрашнему дню.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.8,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 19.7,
+          "input_tokens": 741,
+          "output_tokens": 414
+        },
+        {
+          "id": "clarify_2",
+          "query": "Сделай что-нибудь полезное.",
+          "expected": "clarify",
+          "actual": "general",
+          "ok": false,
+          "confidence": 0.8,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 16.4,
+          "input_tokens": 1036,
+          "output_tokens": 748
+        },
+        {
+          "id": "clarify_3",
+          "query": "Расскажи, что для меня важно сегодня.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.7,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 6.8,
+          "input_tokens": 741,
+          "output_tokens": 527
+        }
+      ]
+    },
+    {
+      "version": 3,
+      "note": "правка Router: general только при конкретной теме, иначе clarify (повтор ошибочных случаев)",
+      "only_previous_errors": true,
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "router_temperature": 0.0,
+      "specialist_temperature": 0.0,
+      "min_confidence": 0.5,
+      "context": {
+        "now": "2026-10-12T09:00:00+03:00",
+        "timezone": "Europe/Moscow",
+        "city": "Санкт-Петербург, Россия"
+      },
+      "summary": {
+        "routing_accuracy": "1/1"
+      },
+      "cases": [
+        {
+          "id": "clarify_2",
+          "query": "Сделай что-нибудь полезное.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.92,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 3.0,
+          "input_tokens": 762,
+          "output_tokens": 291
+        }
+      ]
+    },
+    {
+      "version": 4,
+      "note": "полный набор на итоговой версии Router",
+      "only_previous_errors": false,
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "router_temperature": 0.0,
+      "specialist_temperature": 0.0,
+      "min_confidence": 0.5,
+      "context": {
+        "now": "2026-10-12T09:00:00+03:00",
+        "timezone": "Europe/Moscow",
+        "city": "Санкт-Петербург, Россия"
+      },
+      "summary": {
+        "routing_accuracy": "15/15",
+        "passed": true
+      },
+      "cases": [
+        {
+          "id": "schedule_1",
+          "query": "Какие пары у меня завтра?",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 3.8,
+          "input_tokens": 2320,
+          "output_tokens": 348
+        },
+        {
+          "id": "schedule_2",
+          "query": "Напомни в пятницу в 17:00 отправить лабораторную.",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": true,
+          "status": "success",
+          "error": null,
+          "duration_s": 5.5,
+          "input_tokens": 2342,
+          "output_tokens": 437
+        },
+        {
+          "id": "schedule_3",
+          "query": "Когда сегодня начинается первая пара?",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 3.1,
+          "input_tokens": 2316,
+          "output_tokens": 267
+        },
+        {
+          "id": "schedule_4",
+          "query": "Покажи расписание занятий на эту неделю.",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 9.2,
+          "input_tokens": 2328,
+          "output_tokens": 714
+        },
+        {
+          "id": "knowledge_1",
+          "query": "По учебным материалам объясни назначение MCP.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.8,
+          "input_tokens": 2915,
+          "output_tokens": 652
+        },
+        {
+          "id": "knowledge_2",
+          "query": "Найди в материалах определение контекстного окна.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 5.5,
+          "input_tokens": 3208,
+          "output_tokens": 485
+        },
+        {
+          "id": "knowledge_3",
+          "query": "Какие правила в конспекте относятся к структурированному выводу?",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 8.6,
+          "input_tokens": 3117,
+          "output_tokens": 669
+        },
+        {
+          "id": "knowledge_4",
+          "query": "Составь краткое объяснение идемпотентности по учебным документам.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 9.3,
+          "input_tokens": 3136,
+          "output_tokens": 588
+        },
+        {
+          "id": "lifestyle_1",
+          "query": "Какая сейчас погода в моём городе?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.8,
+          "input_tokens": 2540,
+          "output_tokens": 566
+        },
+        {
+          "id": "lifestyle_2",
+          "query": "Стоит ли сегодня брать зонт?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 5.7,
+          "input_tokens": 2543,
+          "output_tokens": 467
+        },
+        {
+          "id": "lifestyle_3",
+          "query": "Сильный ли сейчас ветер?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.5,
+          "input_tokens": 2531,
+          "output_tokens": 631
+        },
+        {
+          "id": "lifestyle_4",
+          "query": "Как одеться с учётом текущей погоды?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.7,
+          "input_tokens": 2549,
+          "output_tokens": 539
+        },
+        {
+          "id": "clarify_1",
+          "query": "Подготовь меня к завтрашнему дню.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.8,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 4.8,
+          "input_tokens": 765,
+          "output_tokens": 349
+        },
+        {
+          "id": "clarify_2",
+          "query": "Сделай что-нибудь полезное.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.7,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 4.1,
+          "input_tokens": 762,
+          "output_tokens": 285
+        },
+        {
+          "id": "clarify_3",
+          "query": "Расскажи, что для меня важно сегодня.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.92,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 2.8,
+          "input_tokens": 765,
+          "output_tokens": 236
+        }
+      ]
+    },
+    {
+      "version": 5,
+      "note": "итоговая версия: материалы только при явном упоминании; полный набор",
+      "only_previous_errors": false,
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "router_temperature": 0.0,
+      "specialist_temperature": 0.0,
+      "min_confidence": 0.5,
+      "context": {
+        "now": "2026-10-12T09:00:00+03:00",
+        "timezone": "Europe/Moscow",
+        "city": "Санкт-Петербург, Россия"
+      },
+      "summary": {
+        "routing_accuracy": "15/15",
+        "passed": true
+      },
+      "cases": [
+        {
+          "id": "schedule_1",
+          "query": "Какие пары у меня завтра?",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 4.3,
+          "input_tokens": 2336,
+          "output_tokens": 364
+        },
+        {
+          "id": "schedule_2",
+          "query": "Напомни в пятницу в 17:00 отправить лабораторную.",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": true,
+          "status": "success",
+          "error": null,
+          "duration_s": 5.2,
+          "input_tokens": 2358,
+          "output_tokens": 497
+        },
+        {
+          "id": "schedule_3",
+          "query": "Когда сегодня начинается первая пара?",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 2.8,
+          "input_tokens": 2332,
+          "output_tokens": 221
+        },
+        {
+          "id": "schedule_4",
+          "query": "Покажи расписание занятий на эту неделю.",
+          "expected": "schedule",
+          "actual": "schedule",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.2,
+          "input_tokens": 2344,
+          "output_tokens": 667
+        },
+        {
+          "id": "knowledge_1",
+          "query": "По учебным материалам объясни назначение MCP.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 5.6,
+          "input_tokens": 2949,
+          "output_tokens": 409
+        },
+        {
+          "id": "knowledge_2",
+          "query": "Найди в материалах определение контекстного окна.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 5.9,
+          "input_tokens": 3242,
+          "output_tokens": 511
+        },
+        {
+          "id": "knowledge_3",
+          "query": "Какие правила в конспекте относятся к структурированному выводу?",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.7,
+          "input_tokens": 3151,
+          "output_tokens": 685
+        },
+        {
+          "id": "knowledge_4",
+          "query": "Составь краткое объяснение идемпотентности по учебным документам.",
+          "expected": "knowledge",
+          "actual": "knowledge",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [
+            "search_materials"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 7.2,
+          "input_tokens": 3170,
+          "output_tokens": 545
+        },
+        {
+          "id": "lifestyle_1",
+          "query": "Какая сейчас погода в моём городе?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.9,
+          "input_tokens": 2556,
+          "output_tokens": 525
+        },
+        {
+          "id": "lifestyle_2",
+          "query": "Стоит ли сегодня брать зонт?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.8,
+          "input_tokens": 2559,
+          "output_tokens": 456
+        },
+        {
+          "id": "lifestyle_3",
+          "query": "Сильный ли сейчас ветер?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.95,
+          "tools": [
+            "get_weather"
+          ],
+          "prepared_reminder": false,
+          "status": "success",
+          "error": null,
+          "duration_s": 6.5,
+          "input_tokens": 2547,
+          "output_tokens": 461
+        },
+        {
+          "id": "lifestyle_4",
+          "query": "Как одеться с учётом текущей погоды?",
+          "expected": "lifestyle",
+          "actual": "lifestyle",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "failed",
+          "error": "llm_error",
+          "duration_s": 32.7,
+          "input_tokens": 782,
+          "output_tokens": 172
+        },
+        {
+          "id": "clarify_1",
+          "query": "Подготовь меня к завтрашнему дню.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 4.3,
+          "input_tokens": 781,
+          "output_tokens": 308
+        },
+        {
+          "id": "clarify_2",
+          "query": "Сделай что-нибудь полезное.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.9,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 2.5,
+          "input_tokens": 778,
+          "output_tokens": 224
+        },
+        {
+          "id": "clarify_3",
+          "query": "Расскажи, что для меня важно сегодня.",
+          "expected": "clarify",
+          "actual": "clarify",
+          "ok": true,
+          "confidence": 0.82,
+          "tools": [],
+          "prepared_reminder": false,
+          "status": "needs_clarification",
+          "error": null,
+          "duration_s": 5.1,
+          "input_tokens": 781,
+          "output_tokens": 311
+        }
+      ]
+    }
+  ]
+}

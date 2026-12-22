@@ -5,7 +5,7 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -19,13 +19,15 @@ from app.agent.decision import (
     summarize_args,
     validate_arguments,
 )
+from app.agent.policy import PolicyDenied, safe_tool_name
 from app.agent.prompts import build_system_prompt
-from app.assistant import GENERIC_ERROR, split_message, trim_history
+from app.assistant import split_message, trim_history
 from app.config import Settings
 from app.llm import LLMError
-from app.mcp_client import McpUnavailable, ToolInfo
+from app.mcp_client import McpUnavailable, ToolInfo, ToolResult
 from app.mcp_server.reminders import ReminderError, resolve_remind_at
 from app.prompts import PROMPTS
+from app.tracing import span
 
 logger = logging.getLogger("app.agent")
 
@@ -39,6 +41,11 @@ LIMIT_REACHED = (
     "Для этого запроса понадобилось слишком много обращений к инструментам, поэтому я "
     "остановился. Попробуйте сформулировать запрос короче."
 )
+UNGROUNDED = "Не удалось получить данные для ответа, а отвечать наугад я не буду."
+NUDGE = (
+    "Ты ответил без данных. Вызови подходящий инструмент из списка или clarify, если не хватает "
+    "сведений."
+)
 STALE_ACTION = "Это действие уже недействительно."
 
 
@@ -46,6 +53,38 @@ STALE_ACTION = "Это действие уже недействительно."
 class AgentReply:
     parts: list[str]
     confirmation: Confirmation | None = None
+    # Что произошло на самом деле: заполняет приложение, а не модель (лаба 3).
+    status: str = "success"
+    error_code: str | None = None
+    used_tools: tuple[str, ...] = ()
+    results: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass
+class _Run:
+    """Фактически выполненные вызовы одного запроса."""
+
+    text: str = ""
+    used_tools: list[str] = field(default_factory=list)
+    results: list[dict[str, Any]] = field(default_factory=list)
+    history: list[dict] = field(default_factory=list)
+    grounded: bool = False  # данные уже есть в контексте, инструмент не обязателен
+
+    def reply(
+        self,
+        text: str,
+        status: str = "success",
+        error_code: str | None = None,
+        confirmation: Confirmation | None = None,
+    ) -> AgentReply:
+        return AgentReply(
+            split_message(text),
+            confirmation,
+            status,
+            error_code,
+            tuple(self.used_tools),
+            tuple(self.results),
+        )
 
 
 def _utc_now() -> datetime:
@@ -143,9 +182,7 @@ class Agent:
             user["mode"], text, history, self._clock(), timezone, bool(tools)
         )
         await self._store.add_message(user_id, "user", text)
-        reply = await self._loop(request_id, user_id, update_id, user, messages, tools)
-        if reply is None:
-            return AgentReply([GENERIC_ERROR])
+        reply = await self._loop(request_id, user_id, update_id, user, messages, tools, _Run(text))
         await self._store.add_message(user_id, "assistant", "\n".join(reply.parts))
         return reply
 
@@ -157,22 +194,28 @@ class Agent:
         user: dict,
         messages: list[dict[str, Any]],
         tools: list[ToolInfo],
-    ) -> AgentReply | None:
+        run: _Run,
+    ) -> AgentReply:
         by_name = {tool.name: tool for tool in tools}
         specs = to_llm_tools(tools)
         calls = 0
-        for _ in range(MAX_STEPS):
+        nudged = False
+        for _ in range(MAX_STEPS + 1):  # ещё один шаг на напоминание про инструмент
             started = time.monotonic()
             try:
                 message = await self._llm.chat(messages, user["temperature"], specs)
             except LLMError as exc:
-                return AgentReply([str(exc)])
+                return run.reply(str(exc), "failed", "llm_error")
             try:
                 decision = parse_decision(message)
             except DecisionError as exc:
                 logger.warning("Агент %s: решение отклонено: %s", request_id, exc)
                 await self._audit(user_id, "call_tool", "rejected", "not_executed", reason=str(exc))
-                return AgentReply(["Не удалось понять решение модели. Переформулируйте запрос."])
+                return run.reply(
+                    "Не удалось понять решение модели. Переформулируйте запрос.",
+                    "failed",
+                    "bad_decision",
+                )
             logger.info(
                 "Агент %s: решение %s, инструмент %s.",
                 request_id,
@@ -181,14 +224,21 @@ class Agent:
             )
             # Если инструмент уже вызывался, итоговый ответ не затирает запись о нём:
             # /why должен показывать главное действие запроса (вызов инструмента).
+            if decision.kind == "respond" and self._ungrounded(run):
+                if nudged:
+                    return run.reply(UNGROUNDED, "failed", "ungrounded")
+                nudged = True
+                messages.append({"role": "assistant", "content": decision.text})
+                messages.append({"role": "user", "content": NUDGE})
+                continue
             if decision.kind == "respond":
                 if calls == 0:
                     await self._audit(user_id, "respond", "not_applicable", "not_executed")
-                return AgentReply(split_message(decision.text))
+                return run.reply(decision.text)
             if decision.kind == "clarify":
                 if calls == 0:
                     await self._audit(user_id, "clarify", "not_applicable", "not_executed")
-                return AgentReply(split_message(decision.text))
+                return run.reply(decision.text, "needs_clarification")
 
             summary = summarize_args(decision.tool, decision.arguments)
             tool = by_name.get(decision.tool)
@@ -201,7 +251,15 @@ class Agent:
                     tool=decision.tool[:60],
                     reason="инструмент не обнаружен через MCP",
                 )
-                return AgentReply(["Такого инструмента у меня нет, поэтому я его не вызывал."])
+                with span(
+                    self.component, "call_tool", tool_name=safe_tool_name(decision.tool)
+                ) as denied:
+                    denied.fail("tool_denied")
+                return run.reply(
+                    "Такого инструмента у меня нет, поэтому я его не вызывал.",
+                    "failed",
+                    "tool_denied",
+                )
             problem = validate_arguments(tool.input_schema, decision.arguments)
             if problem:
                 await self._audit(
@@ -213,9 +271,13 @@ class Agent:
                     args_summary=summary,
                     reason=f"аргументы не прошли схему ({problem})",
                 )
-                return AgentReply(["Не получилось корректно подготовить запрос. Уточните детали."])
+                return run.reply(
+                    "Не получилось корректно подготовить запрос. Уточните детали.",
+                    "needs_clarification",
+                    "bad_arguments",
+                )
             if not tool.read_only:
-                return await self._prepare(user_id, update_id, user, tool, decision, summary)
+                return await self._prepare(user_id, update_id, user, tool, decision, summary, run)
             if calls >= MAX_MCP_CALLS:
                 await self._audit(
                     user_id,
@@ -226,11 +288,11 @@ class Agent:
                     args_summary=summary,
                     reason="превышен лимит вызовов инструментов",
                 )
-                return AgentReply([LIMIT_REACHED])
+                return run.reply(LIMIT_REACHED, "failed", "call_limit")
             calls += 1
             try:
-                result = await self._mcp.call_tool(tool.name, decision.arguments)
-            except McpUnavailable:
+                result = await self._call(tool.name, decision.arguments, user)
+            except (McpUnavailable, PolicyDenied):
                 await self._audit(
                     user_id,
                     "call_tool",
@@ -240,7 +302,7 @@ class Agent:
                     args_summary=summary,
                     reason="MCP-сервер недоступен",
                 )
-                return AgentReply([UNAVAILABLE])
+                return run.reply(UNAVAILABLE, "failed", "mcp_unavailable")
             await self._audit(
                 user_id,
                 "call_tool",
@@ -252,6 +314,12 @@ class Agent:
                 duration_ms=int((time.monotonic() - started) * 1000),
             )
             payload = {"error": result.text[:300]} if result.is_error else result.structured
+            run.used_tools.append(tool.name)
+            if not result.is_error:
+                run.results.append(result.structured or {})
+            early = self._after_result(run, result)
+            if early is not None:
+                return early
             call = message["tool_calls"][0]
             call_id = str(call.get("id") or "call_0")
             messages.append(
@@ -275,7 +343,26 @@ class Agent:
             "not_executed",
             reason="превышен лимит шагов агента",
         )
-        return AgentReply([LIMIT_REACHED])
+        return run.reply(LIMIT_REACHED, "failed", "step_limit")
+
+    # ---- точки расширения для специалистов (лаба 3) ----
+
+    component = "agent"
+
+    async def _call(self, name: str, arguments: dict[str, Any], user: dict) -> ToolResult:
+        return await self._mcp.call_tool(name, arguments)
+
+    def _ungrounded(self, run: _Run) -> bool:
+        """True, если ответ без обращения к данным принимать нельзя."""
+        return False
+
+    def _after_result(self, run: _Run, result: ToolResult) -> AgentReply | None:
+        """Готовый ответ, если после результата инструмента модель больше не нужна."""
+        return None
+
+    def _change_allowed(self, run: _Run, user: dict) -> bool:
+        """Соответствует ли изменение данных запросу самого пользователя."""
+        return True
 
     # ---- изменение данных: подготовка и подтверждение ----
 
@@ -287,6 +374,7 @@ class Agent:
         tool: ToolInfo,
         decision: Decision,
         summary: str,
+        run: _Run,
     ) -> AgentReply:
         async def reject(message: str, reason: str) -> AgentReply:
             await self._audit(
@@ -298,8 +386,13 @@ class Agent:
                 args_summary=summary,
                 reason=reason,
             )
-            return AgentReply([message])
+            return run.reply(message, "needs_clarification", "not_prepared")
 
+        if not self._change_allowed(run, user):
+            return await reject(
+                "Я не нашёл в вашем сообщении просьбы о напоминании, поэтому ничего не создаю.",
+                "изменение не следует из запроса пользователя",
+            )
         timezone = user.get("timezone")
         if not timezone:
             return await reject(
@@ -336,7 +429,7 @@ class Agent:
             f"Когда: {when:%d.%m.%Y %H:%M} ({timezone})\n"
             "Подтвердите в течение 5 минут."
         )
-        return AgentReply([prompt], Confirmation(str(action_id)))
+        return run.reply(prompt, confirmation=Confirmation(str(action_id)))
 
     async def confirm(self, user_id: int, action_id: str) -> str:
         try:
@@ -373,7 +466,7 @@ class Agent:
             result = await self._mcp.call_add_reminder(
                 action["args"], user_id, str(parsed), timezone
             )
-        except McpUnavailable:
+        except (McpUnavailable, PolicyDenied):
             return await fail("Не удалось создать напоминание: сервис сейчас недоступен.", "MCP")
         data = result.structured or {}
         if result.is_error or "reminder_id" not in data:
@@ -394,7 +487,8 @@ class Agent:
         when = datetime.fromisoformat(data["remind_at"])
         return (
             f"Напоминание №{data['reminder_id']} создано: {action['args']['text']}\n"
-            f"Когда: {when:%d.%m.%Y %H:%M} ({data.get('timezone', timezone)})."
+            f"Когда: {when:%d.%m.%Y %H:%M} ({data.get('timezone', timezone)}). "
+            "Пришлю сообщение в это время."
         )
 
     async def cancel(self, user_id: int, action_id: str) -> str:
@@ -408,14 +502,15 @@ class Agent:
 
     # ---- команды ----
 
-    async def tools_text(self) -> str:
-        if not await self._mcp.ensure_started() or not self._mcp.tools:
+    async def tools_text(self, mcp: Any = None) -> str:
+        mcp = mcp or self._mcp
+        if not await mcp.ensure_started() or not mcp.tools:
             return "Инструменты сейчас недоступны."
         lines = [
             f"• {tool.name} — {tool.description} ({'чтение' if tool.read_only else 'изменение'})"
-            for tool in self._mcp.tools
+            for tool in mcp.tools
         ]
-        resources = getattr(self._mcp, "resources", [])
+        resources = getattr(mcp, "resources", [])
         if resources:
             lines.append("Ресурсы: " + ", ".join(resources))
         return "Доступные инструменты:\n" + "\n".join(lines)

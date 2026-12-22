@@ -61,17 +61,27 @@ class FakeMcp:
             if available
             else []
         )
-        self.resources = ["schedule://current-week"] if available else []
+        self.resources = ["schedule://current-week", "materials://catalog"] if available else []
         self.available = available
         self.results = results or {}
         self.calls = []
         self.reminder_calls = []
+        self.metas = []
+        self.read = []
 
     async def ensure_started(self):
         return self.available
 
+    async def read_resource(self, uri):
+        self.read.append(uri)
+        result = self.results.get(uri, '{"days": {}, "documents": []}')
+        if isinstance(result, Exception):
+            raise result
+        return result
+
     async def call_tool(self, name, arguments, meta=None):
         self.calls.append((name, arguments))
+        self.metas.append(meta)
         result = self.results.get(name)
         if isinstance(result, Exception):
             raise result
@@ -101,6 +111,8 @@ class FakeStore:
         self.messages = {}
         self.actions = {}
         self.audit = []
+        self.chats = {}
+        self.traces = []
         self.clock = lambda: NOW
 
     async def get_user(self, user_id):
@@ -182,6 +194,22 @@ class FakeStore:
                 "reason": kwargs.get("reason", ""),
             }
         )
+
+    async def save_chat(self, user_id, chat_id):
+        self.chats[user_id] = chat_id
+
+    async def set_city(self, user_id, city):
+        (await self.raw_user(user_id))["city"] = city
+
+    async def set_briefing(self, user_id, enabled):
+        (await self.raw_user(user_id))["briefing_enabled"] = enabled
+
+    async def raw_user(self, user_id):
+        await self.get_user(user_id)
+        return self.users[user_id]
+
+    async def save_trace(self, trace):
+        self.traces.append(trace)
 
     async def last_audit(self, user_id):
         rows = [row for row in self.audit if row["user_id"] == user_id]

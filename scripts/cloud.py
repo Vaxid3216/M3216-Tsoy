@@ -81,6 +81,9 @@ def source_archive(root: Path) -> Path:
         ]
     ]
     candidates.extend((root / "app").rglob("*.py"))
+    # Данные нужны образу: Dockerfile копирует папку data.
+    candidates.append(root / "data" / "schedule.json")
+    candidates.extend((root / "data" / "materials").glob("*.md"))
     with tarfile.open(archive_path, "w:gz") as archive:
         for path in sorted(candidates):
             if path.is_file() and "__pycache__" not in path.parts and not path.is_symlink():

@@ -37,6 +37,7 @@ class Settings:
     schedule_timezone: str = "Europe/Moscow"
     mcp_owner_secret: str = field(default="", repr=False)
     weather_proxy_url: str = field(default="", repr=False)
+    materials_dir: str = "data/materials"
 
     @classmethod
     def load(
@@ -134,6 +135,7 @@ class Settings:
             schedule_timezone=schedule_timezone,
             mcp_owner_secret=value("MCP_OWNER_SECRET") or secrets.token_hex(32),
             weather_proxy_url=weather_proxy,
+            materials_dir=value("MATERIALS_DIR", "data/materials"),
         )
 
     def require_llm(self) -> None:

@@ -1,4 +1,6 @@
 import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
@@ -11,9 +13,11 @@ from aiogram.types import (
 )
 from aiogram.utils.chat_action import ChatActionSender
 
-from app.agent.service import Agent
-from app.assistant import GENERIC_ERROR, Assistant
+from app.agent.service import AgentReply
+from app.agent.supervisor import Supervisor
+from app.assistant import GENERIC_ERROR, Assistant, split_message
 from app.prompts import PROMPTS
+from app.tracing import span
 
 logger = logging.getLogger("app.handlers")
 
@@ -47,15 +51,15 @@ async def unknown_command(message: Message) -> None:
     await reply_text(message, "Неизвестная команда. Список команд: /start")
 
 
-async def tools(message: Message, agent: Agent) -> None:
+async def tools(message: Message, agent: Supervisor) -> None:
     await reply_text(message, await agent.tools_text())
 
 
-async def why(message: Message, agent: Agent) -> None:
+async def why(message: Message, agent: Supervisor) -> None:
     await reply_text(message, await agent.why_text(message.from_user.id))
 
 
-async def timezone(message: Message, command: CommandObject, agent: Agent) -> None:
+async def timezone(message: Message, command: CommandObject, agent: Supervisor) -> None:
     await reply_text(message, await agent.timezone_text(message.from_user.id, command.args))
 
 
@@ -70,14 +74,52 @@ def confirmation_keyboard(action_id: str) -> InlineKeyboardMarkup:
     )
 
 
-async def chat(message: Message, agent: Agent, event_update: Update) -> None:
+def city_keyboard(action_id: str, labels: list[str]) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(text=label[:60], callback_data=f"ct:{action_id}:{index}")]
+        for index, label in enumerate(labels)
+    ]
+    rows.append([InlineKeyboardButton(text="Отменить", callback_data=f"no:{action_id}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def city(
+    message: Message, command: CommandObject, agent: Supervisor, event_update: Update
+) -> None:
+    offer = await agent.city_offer(message.from_user.id, event_update.update_id, command.args)
+    markup = city_keyboard(offer.action_id, offer.labels) if offer.labels else None
+    await message.answer(offer.text, parse_mode=None, reply_markup=markup)
+
+
+async def briefing(message: Message, command: CommandObject, agent: Supervisor) -> None:
+    enabled = command.command == "briefing_on"
+    await reply_text(message, await agent.briefing_text(message.from_user.id, enabled))
+
+
+async def notifications(message: Message, agent: Supervisor) -> None:
+    await reply_text(message, await agent.notifications_text(message.from_user.id))
+
+
+async def trace(message: Message, command: CommandObject, agent: Supervisor) -> None:
+    text = await agent.trace_text(message.from_user.id, command.args)
+    for part in split_message(text):
+        await reply_text(message, part)
+
+
+async def chat(message: Message, agent: Supervisor, event_update: Update) -> None:
+    user_id = message.from_user.id
     try:
-        async with ChatActionSender.typing(bot=message.bot, chat_id=message.chat.id):
-            reply = await agent.handle(message.from_user.id, event_update.update_id, message.text)
+        async with agent.trace(user_id, "user_query"):
+            async with ChatActionSender.typing(bot=message.bot, chat_id=message.chat.id):
+                reply = await agent.handle(user_id, event_update.update_id, message.text)
+            with span("telegram", "send_response"):
+                await _send_reply(message, reply)
     except Exception:
         logger.exception("Не удалось обработать сообщение.")
         await reply_text(message, GENERIC_ERROR)
-        return
+
+
+async def _send_reply(message: Message, reply: AgentReply) -> None:
     for index, part in enumerate(reply.parts):
         is_last = index == len(reply.parts) - 1
         markup = (
@@ -86,6 +128,18 @@ async def chat(message: Message, agent: Agent, event_update: Update) -> None:
             else None
         )
         await message.answer(part, parse_mode=None, reply_markup=markup)
+
+
+async def remember_chat(
+    handler: Callable[[Message, dict[str, Any]], Awaitable[Any]],
+    event: Message,
+    data: dict[str, Any],
+) -> Any:
+    """Запоминает личный чат как адрес доставки (фильтр роутера уже пропустил только личные)."""
+    agent = data.get("agent")
+    if agent is not None:
+        await agent.remember_chat(event.from_user.id, event.chat.id)
+    return await handler(event, data)
 
 
 async def _finish_callback(callback: CallbackQuery, text: str) -> None:
@@ -98,16 +152,29 @@ async def _finish_callback(callback: CallbackQuery, text: str) -> None:
         await callback.message.answer(text, parse_mode=None)
 
 
-async def confirm_callback(callback: CallbackQuery, agent: Agent) -> None:
+async def confirm_callback(callback: CallbackQuery, agent: Supervisor) -> None:
     try:
-        text = await agent.confirm(callback.from_user.id, callback.data.removeprefix("ok:"))
+        async with agent.trace(callback.from_user.id, "confirm_action"):
+            text = await agent.confirm(callback.from_user.id, callback.data.removeprefix("ok:"))
     except Exception:
         logger.exception("Не удалось подтвердить действие.")
         text = GENERIC_ERROR
     await _finish_callback(callback, text)
 
 
-async def cancel_callback(callback: CallbackQuery, agent: Agent) -> None:
+async def city_callback(callback: CallbackQuery, agent: Supervisor) -> None:
+    try:
+        _, action_id, index = callback.data.split(":")
+        text = await agent.confirm_city(callback.from_user.id, action_id, int(index))
+    except ValueError:
+        text = "Этот выбор уже недействителен. Повторите /city."
+    except Exception:
+        logger.exception("Не удалось сохранить город.")
+        text = GENERIC_ERROR
+    await _finish_callback(callback, text)
+
+
+async def cancel_callback(callback: CallbackQuery, agent: Supervisor) -> None:
     try:
         text = await agent.cancel(callback.from_user.id, callback.data.removeprefix("no:"))
     except Exception:
@@ -121,6 +188,7 @@ def build_router() -> Router:
     router = Router(name="assistant")
     # Только текстовые сообщения из личных чатов.
     router.message.filter(F.chat.type == "private", F.from_user, F.text)
+    router.message.middleware(remember_chat)
     # Порядок важен: команды раньше общего обработчика текста.
     router.message.register(start, CommandStart())
     router.message.register(switch_mode, Command(*PROMPTS))
@@ -129,8 +197,13 @@ def build_router() -> Router:
     router.message.register(tools, Command("tools"))
     router.message.register(why, Command("why"))
     router.message.register(timezone, Command("timezone"))
+    router.message.register(city, Command("city"))
+    router.message.register(briefing, Command("briefing_on", "briefing_off"))
+    router.message.register(notifications, Command("notifications"))
+    router.message.register(trace, Command("trace"))
     router.message.register(unknown_command, F.text.startswith("/"))
     router.message.register(chat)
     router.callback_query.register(confirm_callback, F.data.startswith("ok:"))
+    router.callback_query.register(city_callback, F.data.startswith("ct:"))
     router.callback_query.register(cancel_callback, F.data.startswith("no:"))
     return router

@@ -70,6 +70,67 @@ CREATE TABLE IF NOT EXISTS agent_audit (
 );
 
 CREATE INDEX IF NOT EXISTS agent_audit_user_id_id_idx ON agent_audit (user_id, id);
+
+-- Лаба 3: адрес доставки, подтверждённый город, согласие на сводку.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS destination_chat_id BIGINT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS city JSONB;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS briefing_enabled BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE reminders ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'scheduled'
+    CHECK (status IN ('scheduled', 'queued', 'sent', 'missed', 'failed'));
+CREATE INDEX IF NOT EXISTS reminders_due_idx ON reminders (remind_at) WHERE status = 'scheduled';
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id              UUID PRIMARY KEY,
+    event_key       TEXT NOT NULL UNIQUE,
+    user_id         BIGINT NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    kind            TEXT NOT NULL CHECK (kind IN ('reminder_delivery', 'daily_briefing')),
+    reminder_id     BIGINT REFERENCES reminders (id) ON DELETE CASCADE,
+    chat_id         BIGINT NOT NULL,
+    body            TEXT,
+    scheduled_at    TIMESTAMPTZ NOT NULL,
+    deadline_at     TIMESTAMPTZ NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'sending', 'sent', 'missed', 'failed', 'cancelled')),
+    attempts        INTEGER NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 3),
+    next_attempt_at TIMESTAMPTZ NOT NULL,
+    locked_until    TIMESTAMPTZ,
+    error_code      TEXT,
+    sent_at         TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((kind = 'reminder_delivery') = (reminder_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS notifications_open_idx ON notifications (next_attempt_at)
+    WHERE status IN ('pending', 'sending');
+
+CREATE TABLE IF NOT EXISTS traces (
+    trace_id    UUID PRIMARY KEY,
+    request_id  UUID NOT NULL,
+    user_id     BIGINT NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
+    operation   TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('ok', 'error')),
+    started_at  TIMESTAMPTZ NOT NULL,
+    finished_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS traces_user_started_idx ON traces (user_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS trace_spans (
+    span_id        UUID PRIMARY KEY,
+    trace_id       UUID NOT NULL REFERENCES traces (trace_id) ON DELETE CASCADE,
+    parent_span_id UUID,
+    position       INTEGER NOT NULL,
+    component      TEXT NOT NULL,
+    operation      TEXT NOT NULL,
+    status         TEXT NOT NULL CHECK (status IN ('ok', 'error')),
+    started_at     TIMESTAMPTZ NOT NULL,
+    finished_at    TIMESTAMPTZ NOT NULL,
+    tool_name      TEXT,
+    model_name     TEXT,
+    input_tokens   INTEGER,
+    output_tokens  INTEGER,
+    error_code     TEXT,
+    UNIQUE (trace_id, position)
+);
 """
 
 
@@ -83,7 +144,8 @@ async def get_or_create_user(db: asyncpg.Pool, user_id: int) -> asyncpg.Record:
         user_id,
     )
     return await db.fetchrow(
-        "SELECT mode, temperature, timezone FROM users WHERE user_id = $1", user_id
+        "SELECT mode, temperature, timezone, city, briefing_enabled FROM users WHERE user_id = $1",
+        user_id,
     )
 
 

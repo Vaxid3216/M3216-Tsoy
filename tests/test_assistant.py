@@ -6,7 +6,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.methods import SendMessage
 from aiogram.types import Chat, Message, Update, User
 
-from app.agent.service import Agent
+from app.agent.supervisor import Supervisor
 from app.assistant import (
     GENERIC_ERROR,
     TELEGRAM_LIMIT,
@@ -51,6 +51,12 @@ class FakeStorage:
     async def add_audit(self, *args, **kwargs):
         pass
 
+    async def save_chat(self, *args):
+        pass
+
+    async def save_trace(self, trace):
+        pass
+
 
 class FakeLLM:
     def __init__(self, reply="Ответ модели", error=None):
@@ -65,7 +71,8 @@ class FakeLLM:
         return self.reply
 
     async def chat(self, messages, temperature, tools):
-        return {"content": await self.complete(messages, temperature)}
+        # Router всегда отправляет вопрос в прежний обработчик режима.
+        return {"content": '{"target": "general", "reason": "x", "confidence": 1}'}
 
 
 class NoToolsMcp:
@@ -356,7 +363,9 @@ def make_update(text, chat_type="private", user_id=42):
 
 
 async def feed(update, assistant):
-    agent = Agent(assistant._store, assistant._llm, NoToolsMcp(), assistant._settings)
+    agent = Supervisor(
+        assistant._store, assistant._llm, NoToolsMcp(), assistant._settings, city=None
+    )
     bot = Bot(TOKEN)
     bot.session = AsyncMock()
     dispatcher = Dispatcher()
@@ -424,5 +433,14 @@ async def test_start_lists_every_bot_command():
     # Assert: все команды лабы 1 и лабы 2 названы в приветствии
     for command in ("/study", "/translate", "/joke", "/settings", "/reset"):
         assert command in text
-    for command in ("/tools", "/timezone", "/why"):
+    for command in (
+        "/tools",
+        "/timezone",
+        "/why",
+        "/trace",
+        "/city",
+        "/briefing_on",
+        "/briefing_off",
+        "/notifications",
+    ):
         assert command in text

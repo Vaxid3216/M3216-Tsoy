@@ -226,3 +226,161 @@ async def test_real_mcp_server_writes_reminder_to_postgres_once(database):
     finally:
         await client.close()
         await pool.close()
+
+
+async def test_notifications_queue_on_real_postgres(database):
+    """Подготовка без дублей, границы опоздания, повторы и восстановление после сбоя."""
+    from datetime import date, timedelta
+
+    from app import storage
+    from app import storage_notifications as repo
+    from app.notifications import (
+        NotificationWorker,
+        PermanentDeliveryError,
+        PgNotifications,
+        TemporaryDeliveryError,
+    )
+
+    settings, *_ = database
+    pool = await create_pool(settings)
+    start = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
+    minute = timedelta(minutes=1)
+    clock = [start]
+    outcome = []  # что ответит «Telegram»: None или исключение
+    sent = []
+
+    class Store:
+        async def save_trace(self, trace):
+            pass
+
+    async def send(chat_id, text):
+        error = outcome.pop(0) if outcome else None
+        if error:
+            raise error
+        sent.append((chat_id, text))
+
+    async def remind(key, when, owner=1):
+        return (await storage.create_reminder(pool, owner, key, when, "Europe/Moscow", key))[0]
+
+    async def state(reminder_id):
+        return await pool.fetchval("SELECT status FROM reminders WHERE id = $1", reminder_id)
+
+    async def row(key):
+        return await pool.fetchrow("SELECT * FROM notifications WHERE event_key = $1", key)
+
+    queue = PgNotifications(pool)
+    worker = NotificationWorker(queue, Store(), None, send, clock=lambda: clock[0])
+    try:
+        await storage.ensure_schema(pool)
+        await storage.ensure_schema(pool)
+        for user_id in (1, 2):
+            await storage.get_or_create_user(pool, user_id)
+        await repo.save_chat(pool, 1, 9001)
+
+        # Границы: ровно 15 минут отправляется, на секунду больше нет, будущее ждёт.
+        edge = await remind("edge", start - 15 * minute)
+        late = await remind("late", start - 15 * minute - timedelta(seconds=1))
+        future = await remind("future", start + minute)
+        no_chat = await remind("no-chat", start, owner=2)
+        await worker.run_once()
+        assert [text.splitlines()[0] for _, text in sent] == ["Напоминание: edge"]
+        assert sent[0][0] == 9001 and "с задержкой" in sent[0][1]
+        states = [await state(item) for item in (edge, late, future, no_chat)]
+        assert states == ["sent", "missed", "scheduled", "scheduled"]
+
+        # Подготовка: два последовательных и два конкурентных запуска дают одно задание.
+        clock[0] = start + minute
+        await asyncio.gather(*(queue.enqueue_due_reminders(clock[0]) for _ in range(2)))
+        await queue.enqueue_due_reminders(clock[0])
+        await queue.enqueue_due_reminders(clock[0])
+        count = "SELECT count(*) FROM notifications WHERE event_key = $1"
+        assert await pool.fetchval(count, f"reminder:{future}") == 1
+        day = (1, 9001, date(2030, 1, 1), start, start + 60 * minute, start)
+        created = await asyncio.gather(*(queue.enqueue_briefing(*day) for _ in range(2)))
+        assert sorted(created) == [False, True]
+        assert await queue.enqueue_briefing(*day) is False
+        await pool.execute("DELETE FROM notifications WHERE kind = 'daily_briefing'")
+
+        # Конкурентный захват: задание достаётся одному исполнителю.
+        claims = await asyncio.gather(*(queue.claim(clock[0], minute) for _ in range(3)))
+        (first,) = [item for item in claims if item]
+        # «Падение» во время отправки: до конца аренды задание не трогают, потом берут снова.
+        assert await queue.claim(clock[0], minute) is None
+        clock[0] += 2 * minute
+        await worker.run_once()
+        assert "future" in sent[-1][1] and await state(future) == "sent"
+        # Очнувшийся первый процесс не может переписать итог.
+        assert await queue.finish(first, "failed", clock[0], "late") is False
+        assert await state(future) == "sent"
+
+        # Временная ошибка: две паузы, затем третья попытка исчерпывает лимит.
+        retry = await remind("retry", clock[0])
+        outcome[:] = [TemporaryDeliveryError("net")] * 3
+        await worker.run_once()
+        assert (await row(f"reminder:{retry}"))["status"] == "pending"
+        await worker.run_once()  # рано: пауза ещё не прошла
+        assert (await row(f"reminder:{retry}"))["attempts"] == 1
+        for pause in (timedelta(seconds=30), 2 * minute):
+            clock[0] += pause
+            await worker.run_once()
+        failed = await row(f"reminder:{retry}")
+        assert (failed["status"], failed["attempts"], failed["error_code"]) == ("failed", 3, "net")
+        assert await state(retry) == "failed" and outcome == []
+
+        # Временная ошибка, затем успех; постоянная ошибка без повторов.
+        recovered, blocked = await remind("again", clock[0]), await remind("blocked", clock[0])
+        outcome[:] = [TemporaryDeliveryError("net"), PermanentDeliveryError("blocked")]
+        await worker.run_once()
+        clock[0] += timedelta(seconds=30)
+        await worker.run_once()
+        assert (await state(recovered), await state(blocked)) == ("sent", "failed")
+
+        # Исполнитель падал трижды: задание закрывается, а не крутится вечно.
+        crashed = await remind("crash", clock[0])
+        await queue.enqueue_due_reminders(clock[0])
+        for _ in range(3):
+            assert await queue.claim(clock[0], minute)
+            clock[0] += 2 * minute
+        await worker.run_once()
+        assert await state(crashed) == "failed"
+        with pytest.raises(asyncpg.CheckViolationError):
+            await pool.execute("UPDATE notifications SET status = 'weird'")
+    finally:
+        await pool.close()
+
+
+async def test_traces_are_visible_only_to_owner_on_real_postgres(database):
+    from datetime import timedelta
+
+    from app import storage, storage_traces
+    from app.assistant import PgStorage
+    from app.tracing import Tracer, span
+
+    settings, *_ = database
+    pool = await create_pool(settings)
+    try:
+        await storage.ensure_schema(pool)
+        for user_id in (1, 2):
+            await storage.get_or_create_user(pool, user_id)
+        store = PgStorage(pool)
+        city = {"name": "Казань", "country": "Россия", "admin1": "Татарстан"}
+        await store.set_city(1, city)
+        await store.set_briefing(1, True)
+        user = await store.get_user(1)
+        assert user["city"] == city and user["briefing_enabled"] is True
+
+        async with Tracer(store).trace(1, "user_query") as trace:
+            with span("lifestyle", "handle"):
+                with span("lifestyle", "call_tool", tool_name="get_weather") as inner:
+                    inner.fail("tool_error")
+        mine = await store.get_trace(1)
+        assert mine["trace_id"] == trace.trace_id and mine["status"] == "error"
+        assert [item["tool_name"] for item in mine["spans"]] == [None, "get_weather"]
+        assert mine["spans"][1]["parent_span_id"] == mine["spans"][0]["span_id"]
+        assert await store.get_trace(2, trace.trace_id) is None
+        assert await store.get_trace(2) is None
+        await storage_traces.delete_old_traces(pool, trace.started_at + timedelta(days=1))
+        assert await store.get_trace(1) is None
+        assert await pool.fetchval("SELECT count(*) FROM trace_spans") == 0
+    finally:
+        await pool.close()

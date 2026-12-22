@@ -97,14 +97,14 @@ async def test_tools_and_resource_are_discoverable_with_schemas():
     async with create_connected_server_and_client_session(server) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
         resources = (await client.list_resources()).resources
-    assert set(tools) == {"get_weather", "get_schedule", "add_reminder"}
+    assert set(tools) == {"get_weather", "get_schedule", "search_materials", "add_reminder"}
     for tool in tools.values():
         assert tool.inputSchema["additionalProperties"] is False
         assert tool.outputSchema is not None
     assert tools["get_weather"].annotations.readOnlyHint is True
     assert tools["get_schedule"].annotations.readOnlyHint is True
     assert tools["add_reminder"].annotations.readOnlyHint is False
-    assert [str(r.uri) for r in resources] == ["schedule://current-week"]
+    assert [str(r.uri) for r in resources] == ["schedule://current-week", "materials://catalog"]
 
 
 # ---- T1-T3 погода ----
@@ -366,3 +366,89 @@ async def test_add_reminder_rejects_nonexistent_and_ambiguous_local_time():
     zone = "America/New_York"
     assert (await call(deps, "add_reminder", gap, meta(zone=zone))).isError
     assert (await call(deps, "add_reminder", fold, meta("k2", zone=zone))).isError
+
+
+# ---- лаба 3: материалы и подтверждённое место ----
+
+
+async def read_catalog(deps: Dependencies) -> dict:
+    async with create_connected_server_and_client_session(build_server(deps)) as client:
+        result = await client.read_resource("materials://catalog")
+    return json.loads(result.contents[0].text)
+
+
+async def test_catalog_lists_at_least_three_documents():
+    documents = (await read_catalog(make_deps()))["documents"]
+    assert len({item["document_id"] for item in documents}) == len(documents) >= 3
+
+
+@pytest.mark.parametrize(
+    "query, document",
+    [
+        ("назначение MCP", "mcp"),
+        ("определение контекстного окна", "context-window"),
+        ("правила структурированного вывода", "structured-output"),
+        ("идемпотентность", "idempotency"),
+    ],
+)
+async def test_search_finds_document_by_meaningful_words(query, document):
+    result = await call(make_deps(), "search_materials", {"query": query, "limit": 2})
+    hits = result.structuredContent["results"]
+    assert hits[0]["document_id"] == document and len(hits) <= 2
+
+
+async def test_search_without_matches_is_empty_result_not_error():
+    result = await call(make_deps(), "search_materials", {"query": "рецепт борща"})
+    assert not result.isError and result.structuredContent == {"results": []}
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"query": ""},
+        {"query": "x", "limit": 6},
+        {"query": "x", "path": "../../.env"},
+        {"query": "x" * 201},
+    ],
+)
+async def test_search_rejects_bad_arguments(arguments):
+    assert (await call(make_deps(), "search_materials", arguments)).isError
+
+
+async def test_search_cannot_reach_files_outside_corpus(tmp_path):
+    (tmp_path / "secret.md").write_text("---\nid: s\ntitle: t\n---\nпароль", encoding="utf-8")
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    deps = make_deps()
+    deps.materials_dir = corpus
+    result = await call(deps, "search_materials", {"query": "../secret.md пароль"})
+    assert result.structuredContent == {"results": []}
+    deps.materials_dir = tmp_path / "missing"
+    broken = await call(deps, "search_materials", {"query": "x"})
+    assert broken.isError and str(tmp_path) not in broken.content[0].text
+
+
+async def test_weather_uses_confirmed_place_without_geocoding():
+    fetch = fake_fetch([])
+    trusted = {"place": {"name": "Казань", "country": "Россия", "latitude": 1, "longitude": 2}}
+    result = await call(make_deps(fetch), "get_weather", {"city": "Казань"}, trusted)
+    assert result.structuredContent["status"] == "ok" and fetch.calls == [weather.FORECAST_URL]
+
+
+async def test_weather_region_distinguishes_same_names():
+    fetch = fake_fetch(
+        [place("Springfield", "США", "Иллинойс", 100), place("Springfield", "США", "Миссури", 90)]
+    )
+    result = await call(make_deps(fetch), "get_weather", {"city": "Springfield, Миссури, США"})
+    assert result.structuredContent["status"] == "ok"
+
+
+async def test_weather_understands_non_breaking_hyphen_from_model():
+    seen = []
+
+    async def fetch(url, params):
+        seen.append(params.get("name"))
+        return {"results": []}
+
+    await call(make_deps(fetch), "get_weather", {"city": "Ростов\u2011на\u2011Дону"})
+    assert seen == ["Ростов-на-Дону"]
