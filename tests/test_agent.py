@@ -61,17 +61,27 @@ class FakeMcp:
             if available
             else []
         )
-        self.resources = ["schedule://current-week"] if available else []
+        self.resources = ["schedule://current-week", "materials://catalog"] if available else []
         self.available = available
         self.results = results or {}
         self.calls = []
         self.reminder_calls = []
+        self.metas = []
+        self.read = []
 
     async def ensure_started(self):
         return self.available
 
+    async def read_resource(self, uri):
+        self.read.append(uri)
+        result = self.results.get(uri, '{"days": {}, "documents": []}')
+        if isinstance(result, Exception):
+            raise result
+        return result
+
     async def call_tool(self, name, arguments, meta=None):
         self.calls.append((name, arguments))
+        self.metas.append(meta)
         result = self.results.get(name)
         if isinstance(result, Exception):
             raise result
@@ -101,6 +111,8 @@ class FakeStore:
         self.messages = {}
         self.actions = {}
         self.audit = []
+        self.chats = {}
+        self.traces = []
         self.clock = lambda: NOW
 
     async def get_user(self, user_id):
@@ -183,6 +195,22 @@ class FakeStore:
             }
         )
 
+    async def save_chat(self, user_id, chat_id):
+        self.chats[user_id] = chat_id
+
+    async def set_city(self, user_id, city):
+        (await self.raw_user(user_id))["city"] = city
+
+    async def set_briefing(self, user_id, enabled):
+        (await self.raw_user(user_id))["briefing_enabled"] = enabled
+
+    async def raw_user(self, user_id):
+        await self.get_user(user_id)
+        return self.users[user_id]
+
+    async def save_trace(self, trace):
+        self.traces.append(trace)
+
     async def last_audit(self, user_id):
         rows = [row for row in self.audit if row["user_id"] == user_id]
         return rows[-1] if rows else None
@@ -220,7 +248,8 @@ async def test_weather_request_calls_tool_and_uses_result_in_answer():
     tool_message = llm.calls[1]["messages"][-1]
     assert tool_message["role"] == "tool" and tool_message["tool_call_id"] == "call_1"
     assert "untrusted_data" in tool_message["content"] and "Казань" in tool_message["content"]
-    assert [a["check_status"] for a in store.audit] == ["passed", "not_applicable"]
+    # итоговый ответ после инструмента не затирает запись о вызове (важно для /why)
+    assert [(a["action"], a["exec_status"]) for a in store.audit] == [("call_tool", "success")]
     assert store.audit[0]["args_summary"] == "город: Казань"
 
 
@@ -505,10 +534,17 @@ async def test_why_shows_last_decision_and_handles_empty_state():
     agent, store, *_ = make_agent(tool_call("get_weather", {"city": "Казань"}), text("ok"))
     assert await agent.why_text(1) == "Запросов к агенту пока не было."
     await agent.handle(1, 1, "погода")
-    store.audit.pop()  # оставить решение о вызове инструмента последним
     why = await agent.why_text(1)
     assert "вызов инструмента get_weather" in why and "город: Казань" in why
     assert "Проверка: пройдена" in why and "Выполнение: успешно" in why
+
+
+async def test_why_after_tool_call_does_not_say_answer_without_tool():
+    agent, *_ = make_agent(tool_call("get_weather", {"city": "Москва"}), text("0 градусов"))
+    await agent.handle(1, 1, "Какая погода в Москве?")
+    why = await agent.why_text(1)
+    assert "вызов инструмента get_weather" in why
+    assert "ответ без инструмента" not in why
 
 
 async def test_why_for_plain_answer():

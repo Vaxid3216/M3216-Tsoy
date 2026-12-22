@@ -1,5 +1,6 @@
 """Сборка MCP-сервера: схемы, обработчики и проверка аргументов."""
 
+import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -13,11 +14,12 @@ from mcp.server.lowlevel import Server
 from mcp.server.lowlevel.helper_types import ReadResourceContents
 from pydantic import AnyUrl, BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from app.mcp_server import owner, reminders, schedule, weather
+from app.mcp_server import materials, owner, reminders, schedule, weather
 
 logger = logging.getLogger("app.mcp_server")
 
 WEEK_URI = "schedule://current-week"
+CATALOG_URI = "materials://catalog"
 MAX_TEXT = 500
 
 CreateReminder = Callable[[int, str, datetime, str, str], Awaitable[tuple[int, bool]]]
@@ -85,6 +87,21 @@ class ReminderOut(_Strict):
     created: bool
 
 
+class MaterialsIn(_Strict):
+    query: str = Field(min_length=1, max_length=200, description="Что искать, ключевые слова.")
+    limit: int = Field(default=5, ge=1, le=5, description="Сколько фрагментов вернуть.")
+
+
+class MaterialHit(_Strict):
+    document_id: str
+    title: str
+    fragment: str
+
+
+class MaterialsOut(_Strict):
+    results: list[MaterialHit]
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -97,6 +114,7 @@ class Dependencies:
     fetch_json: weather.FetchJson
     create_reminder: CreateReminder
     clock: Callable[[], datetime] = field(default=_utc_now)
+    materials_dir: Path = Path("data/materials")
 
 
 TOOLS = [
@@ -112,6 +130,16 @@ TOOLS = [
         description="Занятия на выбранную дату (YYYY-MM-DD). Только чтение.",
         inputSchema=ScheduleIn.model_json_schema(),
         outputSchema=ScheduleOut.model_json_schema(),
+        annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+    ),
+    types.Tool(
+        name="search_materials",
+        description=(
+            "Поиск фрагментов в учебных материалах (конспектах) по ключевым словам. "
+            "Возвращает идентификатор документа, название и фрагмент. Только чтение."
+        ),
+        inputSchema=MaterialsIn.model_json_schema(),
+        outputSchema=MaterialsOut.model_json_schema(),
         annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
     ),
     types.Tool(
@@ -145,17 +173,27 @@ def build_server(deps: Dependencies) -> Server:
         try:
             if name == "get_weather":
                 args = WeatherIn.model_validate(arguments)
-                result = await weather.get_weather(args.city, deps.fetch_json)
+                place = _trusted_place(server)
+                if place:
+                    result = await weather.forecast_at(place, deps.fetch_json)
+                else:
+                    result = await weather.get_weather(args.city, deps.fetch_json)
                 return _clean(WeatherOut.model_validate(result).model_dump())
             if name == "get_schedule":
                 day = ScheduleIn.model_validate(arguments)
                 lessons = schedule.lessons_on(deps.schedule_file, date.fromisoformat(day.date))
                 return {"date": day.date, "lessons": lessons}
+            if name == "search_materials":
+                wanted = MaterialsIn.model_validate(arguments)
+                found = await asyncio.to_thread(
+                    materials.search, deps.materials_dir, wanted.query, wanted.limit
+                )
+                return {"results": found}
             if name == "add_reminder":
                 return await _add_reminder(deps, server, arguments)
         except ValidationError as exc:
             raise ValueError(f"Неверные аргументы: {exc.error_count()} ошибок проверки.") from None
-        except schedule.ScheduleError as exc:
+        except (schedule.ScheduleError, materials.MaterialsError) as exc:
             raise ValueError(str(exc)) from None
         raise ValueError(f"Неизвестный инструмент: {name}")
 
@@ -167,21 +205,53 @@ def build_server(deps: Dependencies) -> Server:
                 name="Расписание на текущую неделю",
                 description="Занятия с понедельника по воскресенье, сгруппированы по датам.",
                 mimeType="application/json",
-            )
+            ),
+            types.Resource(
+                uri=AnyUrl(CATALOG_URI),
+                name="Каталог учебных материалов",
+                description="Идентификаторы, названия и краткое содержание документов.",
+                mimeType="application/json",
+            ),
         ]
 
     @server.read_resource()
     async def read_resource(uri: AnyUrl) -> list[ReadResourceContents]:
-        if str(uri) != WEEK_URI:
-            raise ValueError("Неизвестный ресурс.")
         try:
-            week = schedule.current_week(deps.schedule_file, deps.clock, deps.schedule_timezone)
-        except schedule.ScheduleError as exc:
+            if str(uri) == WEEK_URI:
+                data = {
+                    "days": schedule.current_week(
+                        deps.schedule_file, deps.clock, deps.schedule_timezone
+                    )
+                }
+            elif str(uri) == CATALOG_URI:
+                data = {"documents": materials.catalog(deps.materials_dir)}
+            else:
+                raise ValueError("Неизвестный ресурс.")
+        except (schedule.ScheduleError, materials.MaterialsError) as exc:
             raise ValueError(str(exc)) from None
-        body = json.dumps({"days": week}, ensure_ascii=False)
+        body = json.dumps(data, ensure_ascii=False)
         return [ReadResourceContents(content=body, mime_type="application/json")]
 
     return server
+
+
+def _trusted_place(server: Server) -> dict[str, Any] | None:
+    """Место с координатами из `_meta`: город, который пользователь подтвердил в /city.
+
+    Модель `_meta` не заполняет. Подпись не нужна: это чтение публичной погоды.
+    """
+    meta = server.request_context.meta
+    place = ((meta.model_extra or {}) if meta is not None else {}).get("place")
+    if not isinstance(place, dict):
+        return None
+    try:
+        latitude, longitude = float(place["latitude"]), float(place["longitude"])
+        name, country = str(place["name"]), str(place["country"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        return None
+    return {"name": name, "country": country, "latitude": latitude, "longitude": longitude}
 
 
 async def _add_reminder(

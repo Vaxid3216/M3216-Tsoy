@@ -96,6 +96,8 @@ class Confirmation:
 
 def summarize_args(tool: str, arguments: dict[str, Any]) -> str:
     """Безопасное резюме для аудита: без полных сообщений пользователя."""
+    if tool == "get_weather" and arguments.get("city") == "HOME":
+        return "город: сохранённый в настройках"
     if tool == "get_weather":
         return f"город: {str(arguments.get('city', ''))[:60]}"
     if tool == "get_schedule":

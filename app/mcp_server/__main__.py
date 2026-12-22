@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from app.mcp_server import weather
 from app.mcp_server.server import Dependencies, build_server
 
 
-async def main() -> None:
+async def main(clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
     # stdout занят протоколом MCP, журнал только в stderr.
     logging.basicConfig(stream=sys.stderr, level=logging.INFO)
     # Серверу нужны только БД, расписание, секрет и прокси погоды; токена бота у него нет.
@@ -50,7 +51,8 @@ async def main() -> None:
         owner_secret=settings.mcp_owner_secret,
         fetch_json=weather.make_fetch_json(settings.weather_proxy_url),
         create_reminder=create_reminder,
-        clock=lambda: datetime.now(UTC),
+        clock=clock,
+        materials_dir=Path(env.get("MATERIALS_DIR", "data/materials")),
     )
     server = build_server(deps)
     try:

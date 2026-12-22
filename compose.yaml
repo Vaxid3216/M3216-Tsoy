@@ -47,6 +47,7 @@ services:
       SCHEDULE_FILE: ${SCHEDULE_FILE:-data/schedule.json}
       SCHEDULE_TIMEZONE: ${SCHEDULE_TIMEZONE:-Europe/Moscow}
       WEATHER_PROXY_URL: ${WEATHER_PROXY_URL:-}
+      MATERIALS_DIR: ${MATERIALS_DIR:-data/materials}
     depends_on:
       db:
         condition: service_healthy

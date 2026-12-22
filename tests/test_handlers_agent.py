@@ -7,11 +7,14 @@ from aiogram import Bot, Dispatcher
 from aiogram.methods import AnswerCallbackQuery, EditMessageReplyMarkup, SendMessage
 from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
-from app.agent.service import Agent
+from app.agent.supervisor import Supervisor
+from app.city import CityService
 from app.config import Settings
 from app.handlers.assistant import build_router
 from app.handlers.dedup import UpdateDedupMiddleware
 from tests.test_agent import NOW, REMINDER, FakeMcp, FakeStore, ScriptedLLM, tool_call
+
+TO_SCHEDULE = tool_call("route", {"target": "schedule", "reason": "x", "confidence": 0.9})
 
 TOKEN = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk"
 
@@ -20,7 +23,9 @@ def make_agent(*script):
     store = FakeStore()
     settings = Settings(bot_token="x", postgres_password="x", llm_model="m")
     mcp = FakeMcp()
-    return Agent(store, ScriptedLLM(*script), mcp, settings, clock=lambda: NOW), store, mcp
+    llm = ScriptedLLM(*([TO_SCHEDULE, *script] if script else []))
+    city = CityService(store, fetch=None)
+    return Supervisor(store, llm, mcp, settings, city, clock=lambda: NOW), store, mcp
 
 
 def user(user_id=42):

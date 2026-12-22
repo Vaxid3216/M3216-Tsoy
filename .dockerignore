@@ -6,6 +6,8 @@
 !app/**
 !data/
 !data/schedule.json
+!data/materials/
+!data/materials/*.md
 **/__pycache__/
 **/*.pyc
 **/.env*

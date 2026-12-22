@@ -7,6 +7,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnector
 
 from app.config import Settings
+from app.tracing import span
 
 logger = logging.getLogger("app.llm")
 
@@ -79,6 +80,23 @@ class LLMClient:
     async def _post_message(
         self, messages: list[dict[str, Any]], temperature: float, tools: list[dict[str, Any]]
     ) -> dict[str, Any]:
+        with span("llm", "chat", model_name=self._settings.llm_model) as current:
+            data = await self._post(messages, temperature, tools)
+            usage = data.get("usage") if isinstance(data, dict) else None
+            if isinstance(usage, dict):  # только метаданные провайдера, без оценок
+                current.input_tokens = _tokens(usage.get("prompt_tokens"))
+                current.output_tokens = _tokens(usage.get("completion_tokens"))
+            try:
+                message = data["choices"][0]["message"]
+            except (KeyError, IndexError, TypeError):
+                raise LLMError("Модель вернула ответ в непонятном формате.") from None
+            if not isinstance(message, dict):
+                raise LLMError("Модель вернула ответ в непонятном формате.")
+            return message
+
+    async def _post(
+        self, messages: list[dict[str, Any]], temperature: float, tools: list[dict[str, Any]]
+    ) -> Any:
         settings = self._settings
         if self._session is None:
             proxy = settings.llm_proxy_url
@@ -103,17 +121,14 @@ class LLMClient:
                 if response.status != 200:
                     raise LLMError(f"Сервис модели вернул ошибку (HTTP {response.status}).")
                 try:
-                    data = await response.json(content_type=None)
+                    return await response.json(content_type=None)
                 except ValueError:
                     raise LLMError("Модель вернула ответ в непонятном формате.") from None
         except TimeoutError:
             raise LLMError("Модель отвечает слишком долго. Попробуйте ещё раз.") from None
         except aiohttp.ClientError:
             raise LLMError("Сервис модели недоступен. Попробуйте позже.") from None
-        try:
-            message = data["choices"][0]["message"]
-        except (KeyError, IndexError, TypeError):
-            raise LLMError("Модель вернула ответ в непонятном формате.") from None
-        if not isinstance(message, dict):
-            raise LLMError("Модель вернула ответ в непонятном формате.")
-        return message
+
+
+def _tokens(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None

@@ -93,6 +93,7 @@ def test_llm_settings_from_env_file_reach_the_bot_container(tmp_path):
                 "LLM_",
                 "HISTORY_",
                 "SCHEDULE_",
+                "MATERIALS_",
                 "WEATHER_",
                 "MCP_",
             )
@@ -130,4 +131,5 @@ def test_llm_settings_from_env_file_reach_the_bot_container(tmp_path):
     assert bot_env["SCHEDULE_TIMEZONE"] == "Asia/Tbilisi"
     assert bot_env["WEATHER_PROXY_URL"] == "socks5://proxy.example:1080"
     assert bot_env["SCHEDULE_FILE"] == "data/schedule.json"
+    assert bot_env["MATERIALS_DIR"] == "data/materials"
     assert bot_env["MCP_OWNER_SECRET"] == ""

@@ -13,6 +13,8 @@ from typing import Any
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.shared.exceptions import McpError
+from pydantic import AnyUrl
 
 from app.config import Settings
 from app.mcp_server import owner
@@ -32,6 +34,7 @@ SERVER_ENV_KEYS = (
     "SCHEDULE_TIMEZONE",
     "MCP_OWNER_SECRET",
     "WEATHER_PROXY_URL",
+    "MATERIALS_DIR",
 )
 
 
@@ -61,6 +64,7 @@ class McpClient:
     settings: Settings
     tools: list[ToolInfo] = field(default_factory=list)
     resources: list[str] = field(default_factory=list)
+    server_args: tuple[str, ...] = ("-m", "app.mcp_server")
     _task: asyncio.Task | None = None
     _stop: asyncio.Event | None = None
     _session: ClientSession | None = None
@@ -82,13 +86,14 @@ class McpClient:
             "SCHEDULE_TIMEZONE": settings.schedule_timezone,
             "MCP_OWNER_SECRET": settings.mcp_owner_secret,
             "WEATHER_PROXY_URL": settings.weather_proxy_url,
+            "MATERIALS_DIR": settings.materials_dir,
         }
         env = {key: value for key, value in values.items() if key in SERVER_ENV_KEYS and value}
         # PATH и системные переменные нужны интерпретатору (например, SYSTEMROOT в Windows).
         for key in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE"):
             if key in os.environ:
                 env[key] = os.environ[key]
-        return StdioServerParameters(command=sys.executable, args=["-m", "app.mcp_server"], env=env)
+        return StdioServerParameters(command=sys.executable, args=list(self.server_args), env=env)
 
     async def start(self) -> bool:
         """Запускает сервер и обнаруживает инструменты; False при неудаче (без исключения)."""
@@ -181,6 +186,24 @@ class McpClient:
         return ToolResult(
             is_error=bool(result.isError), structured=result.structuredContent, text=text
         )
+
+    async def read_resource(self, uri: str) -> str:
+        if not await self.ensure_started():
+            raise McpUnavailable("MCP-сервер недоступен.")
+        session = self._session
+        assert session is not None
+        try:
+            async with asyncio.timeout(CALL_TIMEOUT_SECONDS):
+                result = await session.read_resource(AnyUrl(uri))
+        except McpError:
+            # Сервер ответил ошибкой: соединение живо, недоступны только данные.
+            raise McpUnavailable("Ресурс сейчас недоступен.") from None
+        except Exception as exc:
+            logger.warning("Чтение MCP-ресурса оборвалось: %s.", type(exc).__name__)
+            async with self._lock:
+                await self._drop()
+            raise McpUnavailable("Связь с MCP-сервером потеряна.") from None
+        return "".join(getattr(item, "text", "") for item in result.contents)
 
     async def call_add_reminder(
         self, arguments: dict[str, Any], owner_id: int, key: str, timezone: str

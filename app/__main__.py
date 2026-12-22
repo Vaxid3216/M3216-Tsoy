@@ -4,8 +4,9 @@ import logging
 
 from aiogram import Dispatcher
 
-from app.agent.service import Agent
+from app.agent.supervisor import Supervisor
 from app.assistant import Assistant, PgStorage
+from app.city import CityService
 from app.config import ConfigError, Settings
 from app.db import create_pool
 from app.handlers.assistant import build_router
@@ -14,8 +15,10 @@ from app.health import HealthState, start_health_server
 from app.llm import LLMClient
 from app.logging_setup import configure_logging
 from app.mcp_client import McpClient
+from app.mcp_server.weather import make_fetch_json
+from app.notifications import BriefingService, NotificationWorker, PgNotifications
 from app.storage import ensure_schema
-from app.telegram import create_bot
+from app.telegram import create_bot, make_sender
 
 logger = logging.getLogger("app")
 
@@ -24,6 +27,7 @@ async def run(settings: Settings) -> None:
     state = HealthState()
     bot = create_bot(settings)
     runner = None
+    worker_task = None
     llm = LLMClient(settings)
     mcp = McpClient(settings)
     try:
@@ -35,7 +39,10 @@ async def run(settings: Settings) -> None:
         # Недоступный MCP-сервер не мешает запуску: бот работает без инструментов.
         if not await mcp.start():
             logger.warning("MCP-сервер недоступен: бот запущен без инструментов.")
-        agent = Agent(store, llm, mcp, settings)
+        city = CityService(store, make_fetch_json(settings.weather_proxy_url))
+        agent = Supervisor(store, llm, mcp, settings, city)
+        queue = PgNotifications(state.pool)
+        worker = NotificationWorker(queue, store, BriefingService(agent, queue), make_sender(bot))
         # Начальная проверка токена и маршрута через прокси ограничена по времени.
         async with asyncio.timeout(30):
             me = await bot.get_me()
@@ -60,6 +67,7 @@ async def run(settings: Settings) -> None:
                 close_bot_session=False,
             )
         )
+        worker_task = asyncio.create_task(worker.run_forever())
         state.initialized = True
         await state.polling_task
     finally:
@@ -67,6 +75,9 @@ async def run(settings: Settings) -> None:
         if state.polling_task and not state.polling_task.done():
             state.polling_task.cancel()
             await asyncio.gather(state.polling_task, return_exceptions=True)
+        if worker_task:
+            worker_task.cancel()
+            await asyncio.gather(worker_task, return_exceptions=True)
         if runner:
             await runner.cleanup()
         await bot.session.close()
